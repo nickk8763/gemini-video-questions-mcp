@@ -4,6 +4,7 @@
  */
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+export const DEFAULT_TTS_MODEL = "gemini-3.8-flash-tts";
 export const MIN_TOKEN_LENGTH = 32;
 
 function intFromEnv(name: string, fallback: number, min: number, max: number): number {
@@ -20,6 +21,26 @@ export function getGeminiModel(): string {
   // Evita injeção de caracteres no caminho da URL do SDK (ex.: "../" ou "?").
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(raw)) return DEFAULT_GEMINI_MODEL;
   return raw;
+}
+
+/** Modelo de TTS (padrão: gemini-3.8-flash-tts; alternativa mais barata: gemini-3.8-flash-lite-tts). */
+export function getTtsModel(): string {
+  const raw = (process.env.GEMINI_TTS_MODEL ?? "").trim();
+  if (!raw) return DEFAULT_TTS_MODEL;
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(raw)) return DEFAULT_TTS_MODEL;
+  return raw;
+}
+
+export function getAudioLimits() {
+  return {
+    maxChars: intFromEnv("TTS_MAX_CHARS", 4000, 200, 8000),
+    audioPerHour: intFromEnv("AUDIO_PER_HOUR", 30, 1, 1000),
+    maxConcurrent: intFromEnv("MAX_CONCURRENT_AUDIO", 2, 1, 10),
+    linkTtlMinutes: intFromEnv("AUDIO_LINK_TTL_MIN", 60, 5, 720),
+    maxAudioBytes: 40 * 1024 * 1024,
+    generationTimeoutMs: 200_000,
+    storageTimeoutMs: 40_000
+  } as const;
 }
 
 export function getLimits() {
