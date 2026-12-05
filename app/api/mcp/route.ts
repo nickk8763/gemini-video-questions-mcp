@@ -2,7 +2,7 @@ import { createMcpHandler } from "mcp-handler";
 import { checkBearerAuth, clientKey } from "@/lib/auth";
 import { getLimits } from "@/lib/config";
 import { SlidingWindowLimiter } from "@/lib/rate-limit";
-import { registerAnalyzeVideo } from "@/lib/tool";
+import { registerAllTools } from "@/lib/tools";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,11 +13,11 @@ const limits = getLimits();
 const failedAuth = new SlidingWindowLimiter(limits.failedAuthPerMinute, 60_000);
 
 const mcpHandler = createMcpHandler(
-  (server) => registerAnalyzeVideo(server),
+  (server) => registerAllTools(server),
   {
     serverInfo: { name: "gemini-video-questions", version: "0.2.0" },
     instructions:
-      "Use analyze_video com um link HTTPS direto para um vídeo ou áudio (e opcionalmente um roteiro) para obter perguntas fundamentadas no conteúdo."
+      "analyze_video: link HTTPS direto para vídeo/áudio (e opcionalmente um roteiro) -> perguntas fundamentadas no conteúdo. generate_audio: texto + estilo/voz -> narração em WAV via Gemini TTS, entregue como link temporário assinado."
   }
 );
 
