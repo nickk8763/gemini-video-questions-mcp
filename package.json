@@ -1,24 +1,38 @@
 {
   "name": "gemini-video-questions-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
+  "description": "Servidor MCP remoto (Next.js na Vercel) que analisa vídeo/áudio com Gemini e gera perguntas.",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "e2e": "node scripts/e2e-client.mjs"
   },
   "dependencies": {
-    "@google/genai": "latest",
-    "mcp-handler": "latest",
-    "next": "latest",
-    "react": "latest",
-    "react-dom": "latest",
-    "zod": "latest",
-    "@modelcontextprotocol/sdk": "latest"
+    "@google/genai": "3.7.0",
+    "@modelcontextprotocol/server": "2.4.0",
+    "mcp-handler": "2.5.0",
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "latest",
-    "@types/react": "latest",
-    "typescript": "latest"
+    "@modelcontextprotocol/client": "2.4.0",
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.0",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
   }
 }

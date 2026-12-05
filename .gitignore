@@ -5,3 +5,6 @@ node_modules
 .env.*
 !.env.example
 *.log
+*.tsbuildinfo
+next-env.d.ts
+coverage
