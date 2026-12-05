@@ -20,6 +20,8 @@ check("cliente MCP conectou (initialize)", true);
 const tools = await client.listTools();
 const tool = tools.tools.find((t) => t.name === "analyze_video");
 check("tools/list contém analyze_video", Boolean(tool), tools.tools.map((t) => t.name).join(","));
+const audioTool = tools.tools.find((t) => t.name === "generate_audio");
+check("tools/list contém generate_audio", Boolean(audioTool) && audioTool.inputSchema.required?.includes("text"));
 
 if (process.env.E2E_MODE === "nokey") {
   const noKey = await client.callTool({ name: "analyze_video", arguments: { video_url: "https://example.com/v.mp4" } });
@@ -32,6 +34,13 @@ if (process.env.E2E_MODE === "nokey") {
     check(`bloqueia ${target}`, r.isError === true && /não permitido|HTTPS/.test(text), text);
   }
   const bad = await client.callTool({ name: "analyze_video", arguments: { video_url: "https://example.com/v.mp4", num_perguntas: 99 } }).catch((e) => ({ isError: true, content: [{ text: String(e.message) }] }));
+  // generate_audio: servidor sem Blob configurado => erro claro, sem chamar o Gemini
+  const noBlob = await client.callTool({ name: "generate_audio", arguments: { text: "Olá, mundo." } });
+  check("generate_audio executa (sem Blob => erro de configuração claro)", noBlob.isError === true && /Blob/.test(noBlob.content?.[0]?.text ?? ""), noBlob.content?.[0]?.text?.slice(0, 90));
+  for (const args of [{ text: "" }, { text: "oi", voice: "Inexistente" }, { text: "oi", speed: 9 }]) {
+    const r = await client.callTool({ name: "generate_audio", arguments: args }).catch((e) => ({ isError: true, content: [{ text: String(e.message) }] }));
+    check(`generate_audio rejeita ${JSON.stringify(args)}`, r.isError === true, r.content?.[0]?.text?.slice(0, 80));
+  }
   check("rejeita num_perguntas fora do intervalo", bad.isError === true, bad.content?.[0]?.text?.slice(0, 120));
 }
 
