@@ -2,6 +2,7 @@ import { createMcpHandler } from "mcp-handler";
 import { checkBearerAuth, clientKey } from "@/lib/auth";
 import { getLimits } from "@/lib/config";
 import { SlidingWindowLimiter } from "@/lib/rate-limit";
+import { runWithOrigin } from "@/lib/request-context";
 import { registerAllTools } from "@/lib/tools";
 
 export const runtime = "nodejs";
@@ -17,7 +18,7 @@ const mcpHandler = createMcpHandler(
   {
     serverInfo: { name: "gemini-video-questions", version: "0.2.0" },
     instructions:
-      "analyze_video: link HTTPS direto para vídeo/áudio (e opcionalmente um roteiro) -> perguntas fundamentadas no conteúdo. generate_audio: texto + estilo/voz -> narração em WAV via Gemini TTS, entregue como link temporário assinado."
+      "analyze_video: link HTTPS direto para vídeo/áudio (e opcionalmente um roteiro) -> perguntas fundamentadas no conteúdo. generate_audio: texto + estilo/voz -> narração em WAV via Gemini TTS, entregue como link temporário criptografado (WAV)."
   }
 );
 
@@ -44,7 +45,7 @@ async function guarded(req: Request): Promise<Response> {
   const declared = Number(req.headers.get("content-length") ?? 0);
   if (declared > limits.maxRequestBodyBytes) return text(413, "Requisição grande demais.");
 
-  const response = await mcpHandler(req);
+  const response = await runWithOrigin(new URL(req.url).origin, () => mcpHandler(req));
   response.headers.set("Cache-Control", "no-store");
   return response;
 }

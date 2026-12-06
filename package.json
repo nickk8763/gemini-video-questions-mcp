@@ -19,7 +19,6 @@
   "dependencies": {
     "@google/genai": "3.7.0",
     "@modelcontextprotocol/server": "2.4.0",
-    "@vercel/blob": "2.9.0",
     "mcp-handler": "2.5.0",
     "next": "16.5.0",
     "react": "19.3.1",
@@ -35,8 +34,5 @@
     "eslint-config-next": "16.5.0",
     "typescript": "5.9.3",
     "vitest": "5.1.2"
-  },
-  "overrides": {
-    "zod": "4.6.7"
   }
 }

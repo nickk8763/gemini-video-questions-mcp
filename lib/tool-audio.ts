@@ -2,9 +2,11 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { toUserMessage } from "./analyze";
-import { blobAudioStore, type AudioStore } from "./audio-store";
+import { audioCache } from "./audio-store";
+import { linkCacheKey, sealAudioLink } from "./audio-link";
+import { audioGate, audioHourly } from "./audio-quota";
+import { getPublicOrigin } from "./request-context";
 import { getAudioLimits, getTtsModel } from "./config";
-import { ConcurrencyGate, SlidingWindowLimiter } from "./rate-limit";
 import { synthesizeSpeech, VOICES, type TtsClient } from "./tts";
 
 export const AUDIO_TOOL_NAME = "generate_audio";
@@ -40,12 +42,10 @@ export const generateAudioInput = z.object({
     .describe("Velocidade relativa (1 = normal). Não existe parâmetro numérico no modelo: é convertida em instrução de ritmo (mais lenta/rápida), então é aproximada.")
 });
 
-const hourly = new SlidingWindowLimiter(limits.audioPerHour, 60 * 60 * 1000);
-const gate = new ConcurrencyGate(limits.maxConcurrent);
 
 export interface AudioToolDeps {
   getClient?: () => TtsClient | null;
-  store?: AudioStore;
+  now?: () => number;
 }
 
 function defaultClient(): TtsClient | null {
@@ -63,31 +63,37 @@ function formatDuration(sec: number): string {
 
 export function registerGenerateAudio(server: McpServer, deps: AudioToolDeps = {}) {
   const getClient = deps.getClient ?? defaultClient;
-  const store = deps.store ?? blobAudioStore;
+  const now = deps.now ?? Date.now;
 
   server.registerTool(
     AUDIO_TOOL_NAME,
     {
       title: "Gerar narração em áudio (Gemini TTS)",
       description:
-        "Converte texto em narração por IA (Gemini TTS) e devolve um LINK temporário e assinado para baixar/ouvir o arquivo WAV. Aceita estilo de interpretação (cinematográfica, acolhedora, documental, emocional), voz, idioma (inclui português do Brasil), pausas e ênfases. O link expira; entregue-o ao usuário e avise a validade.",
+        "Converte texto em narração por IA (Gemini TTS) e devolve um LINK temporário (criptografado, com validade) para baixar/ouvir o arquivo WAV; nada fica guardado em disco. Aceita estilo de interpretação (cinematográfica, acolhedora, documental, emocional), voz, idioma (inclui português do Brasil), pausas e ênfases. O link expira; entregue-o ao usuário e avise a validade.",
       inputSchema: generateAudioInput,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
     },
     async (args) => {
       const ai = getClient();
       if (!ai) return fail("Configuração ausente no servidor: GEMINI_API_KEY.");
-      if (!store.isConfigured()) {
-        return fail(
-          "Armazenamento de áudio não configurado no servidor: conecte um Vercel Blob privado ao projeto (Storage > Blob > Private) e faça um novo deploy."
-        );
+      const origin = getPublicOrigin();
+      if (!origin) return fail("Não foi possível determinar a URL pública do servidor. Defina AUDIO_PUBLIC_BASE_URL (ex.: https://seu-app.vercel.app).");
+
+      const expiresAt = new Date(now() + limits.linkTtlMinutes * 60 * 1000);
+      let token: string;
+      try {
+        token = sealAudioLink({ t: args.text, v: args.voice, s: args.style, l: args.language, sp: args.speed, exp: expiresAt.getTime() });
+      } catch (e) {
+        if ((e as Error).message === "TOKEN_TOO_LONG") return fail("Texto longo demais para gerar o link. Divida a narração em partes menores.");
+        throw e;
       }
 
-      const quota = hourly.take("global");
+      const quota = audioHourly.take("global");
       if (!quota.allowed) {
         return fail(`Limite de áudios por hora atingido. Tente novamente em ${Math.ceil(quota.retryAfterSec / 60)} min.`);
       }
-      const release = gate.tryAcquire();
+      const release = audioGate.tryAcquire();
       if (!release) return fail("Há gerações de áudio demais em andamento. Tente novamente em instantes.");
 
       try {
@@ -96,29 +102,18 @@ export function registerGenerateAudio(server: McpServer, deps: AudioToolDeps = {
           { text: args.text, voice: args.voice, style: args.style, speed: args.speed, language: args.language },
           { ai, model, signal: AbortSignal.timeout(limits.generationTimeoutMs), maxBytes: limits.maxAudioBytes }
         );
-        const linkTtlMs = limits.linkTtlMinutes * 60 * 1000;
-        const stored = await store.save(result.wav, {
-          linkTtlMs,
-          signal: AbortSignal.timeout(limits.storageTimeoutMs)
-        });
+        audioCache.set(linkCacheKey(token), result.wav, expiresAt.getTime());
+        const url = `${origin}/api/audio?t=${token}`;
 
         const mb = (result.wav.length / 1024 / 1024).toFixed(2);
         const text = [
           `Áudio gerado com sucesso (WAV, ${formatDuration(result.info.durationSec)}, ${mb} MB, voz ${args.voice}).`,
-          `Link para ouvir/baixar: ${stored.url}`,
-          `O link expira em ${limits.linkTtlMinutes} minutos (${stored.expiresAt.toISOString()}) e o arquivo é apagado em seguida. Abra no navegador e use "Baixar" para salvar o WAV.`
+          `Link para ouvir/baixar: ${url}`,
+          `O link expira em ${limits.linkTtlMinutes} minutos (${expiresAt.toISOString()}) e nenhum arquivo é guardado em disco. Abra no navegador e use "Baixar" para salvar o WAV.`
         ].join("\n");
         return {
           content: [
-            { type: "text" as const, text },
-            {
-              type: "resource_link" as const,
-              uri: stored.url,
-              name: "narracao.wav",
-              title: "Narração (WAV)",
-              mimeType: "audio/wav",
-              size: result.wav.length
-            }
+            { type: "text" as const, text }
           ]
         };
       } catch (error) {
