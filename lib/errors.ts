@@ -8,3 +8,13 @@ export class UserFacingError extends Error {
     this.name = "UserFacingError";
   }
 }
+
+/** Detalhe curto e sem segredos de um erro, só para os logs do servidor (nunca devolvido ao cliente). */
+export function safeErrorDetail(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  return raw
+    .replace(/AIza[\w-]{20,}/g, "[chave]")
+    .replace(/Bearer\s+[\w.~+/=-]+/gi, "Bearer [oculto]")
+    .replace(/\s+/g, " ")
+    .slice(0, 400);
+}

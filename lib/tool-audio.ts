@@ -1,3 +1,4 @@
+import { safeErrorDetail } from "./errors";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
@@ -119,7 +120,8 @@ export function registerGenerateAudio(server: McpServer, deps: AudioToolDeps = {
       } catch (error) {
         console.error("generate_audio falhou", {
           name: (error as Error)?.name,
-          status: (error as { status?: number })?.status
+          status: (error as { status?: number })?.status,
+          detail: safeErrorDetail(error)
         });
         return fail(toUserMessage(error));
       } finally {

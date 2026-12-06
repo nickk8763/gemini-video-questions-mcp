@@ -5,6 +5,7 @@ import { defaultTtsClient, getOrGenerate, synthesizeFromPayload, validPayloadVoi
 import { audioCache } from "@/lib/audio-store";
 import { linkCacheKey } from "@/lib/audio-link";
 import { toUserMessage } from "@/lib/analyze";
+import { safeErrorDetail } from "@/lib/errors";
 import { SlidingWindowLimiter } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -86,7 +87,7 @@ export async function GET(req: Request): Promise<Response> {
     const e = error as { code?: string; retryAfterSec?: number };
     if (e.code === "AUDIO_QUOTA") return text(429, "Limite de áudios por hora atingido.", { "Retry-After": String(e.retryAfterSec ?? 60) });
     if (e.code === "AUDIO_BUSY") return text(503, "Gerações demais em andamento. Tente novamente em instantes.", { "Retry-After": "5" });
-    console.error("regeneração de áudio falhou", { name: (error as Error)?.name, status: (error as { status?: number })?.status });
+    console.error("regeneração de áudio falhou", { name: (error as Error)?.name, status: (error as { status?: number })?.status, detail: safeErrorDetail(error) });
     return text(502, toUserMessage(error));
   }
 }
