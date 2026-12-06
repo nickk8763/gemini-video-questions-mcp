@@ -12,15 +12,9 @@ vi.mock("@google/genai", () => ({
     files = { upload: vi.fn(), get: vi.fn(), delete: vi.fn() };
   }
 }));
-const blob = vi.hoisted(() => ({
-  put: vi.fn(async (p: string) => ({ pathname: p })),
-  del: vi.fn(),
-  list: vi.fn(async () => ({ blobs: [] })),
-  issueSignedToken: vi.fn(async () => ({ delegationToken: "d", clientSigningToken: "c" })),
-  presignUrl: vi.fn(async () => ({ presignedUrl: "https://s.private.blob.vercel-storage.com/audio/abc.wav?sig=zzz" }))
-}));
-vi.mock("@vercel/blob", () => blob);
-
+async function loadAudioRoute() {
+  return import("@/app/api/audio/route");
+}
 async function loadRoute() {
   vi.resetModules();
   return import("@/app/api/mcp/route");
@@ -43,7 +37,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("MCP_ACCESS_TOKEN", TOKEN);
   vi.stubEnv("GEMINI_API_KEY", "chave-falsa-apenas-teste");
-  vi.stubEnv("BLOB_STORE_ID", "store_teste");
   gemini.generateContent.mockResolvedValue({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/wav", data: WAV.toString("base64") } }] } }] });
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -71,25 +64,72 @@ describe("registro das ferramentas", () => {
   });
 });
 
-describe("generate_audio de ponta a ponta (Gemini e Blob simulados)", () => {
-  it("gera o WAV, guarda no Blob privado e devolve link temporário + resource_link (nunca base64)", async () => {
+describe("generate_audio de ponta a ponta (Gemini simulado)", () => {
+  it("gera o WAV, devolve link cifrado (sem base64, sem resource_link) e o link serve o WAV exato", async () => {
     const route = await loadRoute();
     const msg = await callAudio(route, { text: "Era uma vez... <long pause> UM reino.", style: "narração cinematográfica", voice: "Charon", language: "pt-BR", speed: 0.9 });
     expect(msg.result.isError).not.toBe(true);
-    const [text, link] = msg.result.content;
-    expect(text.text).toContain("https://s.private.blob.vercel-storage.com/audio/abc.wav?sig=zzz");
-    expect(text.text).toContain("expira em 60 minutos");
-    expect(text.text).toContain("3s");
-    expect(link).toMatchObject({ type: "resource_link", mimeType: "audio/wav", name: "narracao.wav" });
-    expect(JSON.stringify(msg)).not.toContain(WAV.toString("base64").slice(0, 40)); // sem base64 no retorno
-    // O WAV enviado ao armazenamento é o gerado
-    const putCall = (blob.put.mock.calls as unknown as unknown[][])[0];
-    expect(putCall[1]).toEqual(WAV);
-    expect(putCall[2]).toMatchObject({ access: "private" });
-    // modelo padrão de TTS e voz escolhida
+    expect(msg.result.content).toHaveLength(1);
+    const text: string = msg.result.content[0].text;
+    expect(text).toContain("expira em 60 minutos");
+    expect(text).toContain("3s");
+    expect(JSON.stringify(msg)).not.toContain(WAV.toString("base64").slice(0, 40));
+    expect(text).not.toContain("Era uma vez"); // o texto não aparece no link
+    const link = /https:\/\/mcp\.exemplo\.com\/api\/audio\?t=[\w.-]+/.exec(text)?.[0];
+    expect(link).toBeTruthy();
     const req = (gemini.generateContent.mock.calls as unknown as Record<string, any>[][])[0][0]; // eslint-disable-line @typescript-eslint/no-explicit-any
     expect(req.model).toBe("gemini-3.8-flash-tts");
     expect(req.config.speechConfig.voiceConfig.voice).toBe("Charon");
+
+    const audio = await loadAudioRoute();
+    const res = await audio.GET(new Request(link!));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("audio/wav");
+    expect(res.headers.get("content-length")).toBe(String(WAV.length));
+    expect(res.headers.get("content-disposition")).toContain("attachment");
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect(Buffer.from(await res.arrayBuffer()).equals(WAV)).toBe(true);
+    expect(gemini.generateContent).toHaveBeenCalledTimes(1); // veio do cache
+  });
+
+  it("cache perdido => regenera a partir do link (uma chamada extra) e serve o WAV", async () => {
+    const route = await loadRoute();
+    const msg = await callAudio(route, { text: "Olá", voice: "Kore" });
+    const link = /https:\/\/\S+\/api\/audio\?t=[\w.-]+/.exec(msg.result.content[0].text)![0];
+    vi.resetModules(); // simula outra instância / reciclagem
+    const audio = await loadAudioRoute();
+    const res = await audio.GET(new Request(link));
+    expect(res.status).toBe(200);
+    expect(Buffer.from(await res.arrayBuffer()).equals(WAV)).toBe(true);
+    expect(gemini.generateContent).toHaveBeenCalledTimes(2);
+    await audio.GET(new Request(link)); // agora em cache
+    expect(gemini.generateContent).toHaveBeenCalledTimes(2);
+  });
+
+  it("link inválido/adulterado/expirado => 404 sem chamar o Gemini; sem cabeçalho de auth necessário", async () => {
+    const audio = await loadAudioRoute();
+    for (const t of ["", "lixo", "1.AAAA"]) {
+      expect((await audio.GET(new Request(`https://mcp.exemplo.com/api/audio?t=${t}`))).status).toBe(404);
+    }
+    const route = await loadRoute();
+    const msg = await callAudio(route, { text: "Olá" });
+    const link = /https:\/\/\S+\/api\/audio\?t=[\w.-]+/.exec(msg.result.content[0].text)![0];
+    expect((await audio.GET(new Request(link.slice(0, -3) + "AAA"))).status).toBe(404);
+    vi.stubEnv("MCP_ACCESS_TOKEN", "z".repeat(48)); // girar o token invalida os links
+    expect((await audio.GET(new Request(link))).status).toBe(404);
+    vi.useFakeTimers();
+    vi.stubEnv("MCP_ACCESS_TOKEN", TOKEN);
+    vi.setSystemTime(Date.now() + 61 * 60 * 1000);
+    expect((await audio.GET(new Request(link))).status).toBe(404);
+    vi.useRealTimers();
+    expect(gemini.generateContent).toHaveBeenCalledTimes(1);
+  });
+
+  it("bloqueia o IP após tentativas inválidas repetidas (429)", async () => {
+    const audio = await loadAudioRoute();
+    let last = 0;
+    for (let i = 0; i < 12; i++) last = (await audio.GET(new Request("https://mcp.exemplo.com/api/audio?t=x", { headers: { "x-forwarded-for": "9.9.9.9" } }))).status;
+    expect(last).toBe(429);
   });
 
   it("usa o modelo configurado em GEMINI_TTS_MODEL", async () => {
@@ -127,32 +167,17 @@ describe("generate_audio de ponta a ponta (Gemini e Blob simulados)", () => {
     expect(ok.result.isError).not.toBe(true);
   });
 
-  it("erro claro sem GEMINI_API_KEY e sem Blob configurado", async () => {
+  it("erro claro sem GEMINI_API_KEY", async () => {
     vi.stubEnv("GEMINI_API_KEY", "");
     expect((await callAudio(await loadRoute(), { text: "oi" })).result.content[0].text).toContain("GEMINI_API_KEY");
-    vi.stubEnv("GEMINI_API_KEY", "chave-falsa-apenas-teste");
-    vi.stubEnv("BLOB_STORE_ID", "");
-    vi.stubEnv("BLOB_READ_WRITE_TOKEN", "");
-    const msg = await callAudio(await loadRoute(), { text: "oi" });
-    expect(msg.result.isError).toBe(true);
-    expect(msg.result.content[0].text).toMatch(/Blob/);
-    expect(gemini.generateContent).not.toHaveBeenCalled();
   });
 
-  it("traduz falhas do Gemini sem vazar segredo e não grava nada no Blob", async () => {
+  it("traduz falhas do Gemini sem vazar segredo e não gera link", async () => {
     gemini.generateContent.mockRejectedValue(Object.assign(new Error("key=chave-falsa-apenas-teste https://generativelanguage..."), { status: 429 }));
     const msg = await callAudio(await loadRoute(), { text: "oi" });
     expect(msg.result.isError).toBe(true);
     expect(msg.result.content[0].text).toMatch(/cota/i);
     expect(JSON.stringify(msg)).not.toContain("chave-falsa");
-    expect(blob.put).not.toHaveBeenCalled();
-  });
-
-  it("falha do Blob vira erro genérico e seguro", async () => {
-    blob.put.mockRejectedValueOnce(new Error("token vercel_blob_rw_SEGREDO inválido"));
-    const msg = await callAudio(await loadRoute(), { text: "oi" });
-    expect(msg.result.isError).toBe(true);
-    expect(JSON.stringify(msg)).not.toContain("SEGREDO");
   });
 
   it("aplica limite de áudios por hora", async () => {

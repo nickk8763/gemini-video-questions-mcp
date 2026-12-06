@@ -23,7 +23,14 @@ check("tools/list contém analyze_video", Boolean(tool), tools.tools.map((t) => 
 const audioTool = tools.tools.find((t) => t.name === "generate_audio");
 check("tools/list contém generate_audio", Boolean(audioTool) && audioTool.inputSchema.required?.includes("text"));
 
-if (process.env.E2E_MODE === "nokey") {
+if (process.env.E2E_MODE === "link") {
+  // Segunda fase: abre um link gerado antes (servidor reiniciado => cache vazio => regeneração).
+  const res = await fetch(process.env.E2E_LINK);
+  const buf = Buffer.from(await res.arrayBuffer());
+  check("link após reinício: 200 audio/wav (regenerado)", res.status === 200 && res.headers.get("content-type") === "audio/wav" && buf.subarray(0, 4).toString() === "RIFF", `status ${res.status}, ${buf.length} bytes`);
+  const count = Number(await (await fetch("http://127.0.0.1:3199/__count")).text());
+  check("regeneração fez exatamente +1 chamada ao Gemini falso", count === Number(process.env.E2E_EXPECT_CALLS), `chamadas=${count}`);
+} else if (process.env.E2E_MODE === "nokey") {
   const noKey = await client.callTool({ name: "analyze_video", arguments: { video_url: "https://example.com/v.mp4" } });
   check("tools/call executa (sem GEMINI_API_KEY => erro de configuração)", noKey.isError === true && /GEMINI_API_KEY/.test(noKey.content?.[0]?.text ?? ""), noKey.content?.[0]?.text);
 } else {
@@ -34,12 +41,26 @@ if (process.env.E2E_MODE === "nokey") {
     check(`bloqueia ${target}`, r.isError === true && /não permitido|HTTPS/.test(text), text);
   }
   const bad = await client.callTool({ name: "analyze_video", arguments: { video_url: "https://example.com/v.mp4", num_perguntas: 99 } }).catch((e) => ({ isError: true, content: [{ text: String(e.message) }] }));
-  // generate_audio: servidor sem Blob configurado => erro claro, sem chamar o Gemini
-  const noBlob = await client.callTool({ name: "generate_audio", arguments: { text: "Olá, mundo." } });
-  check("generate_audio executa (sem Blob => erro de configuração claro)", noBlob.isError === true && /Blob/.test(noBlob.content?.[0]?.text ?? ""), noBlob.content?.[0]?.text?.slice(0, 90));
   for (const args of [{ text: "" }, { text: "oi", voice: "Inexistente" }, { text: "oi", speed: 9 }]) {
     const r = await client.callTool({ name: "generate_audio", arguments: args }).catch((e) => ({ isError: true, content: [{ text: String(e.message) }] }));
     check(`generate_audio rejeita ${JSON.stringify(args)}`, r.isError === true, r.content?.[0]?.text?.slice(0, 80));
+  }
+  if (process.env.E2E_FAKE_GEMINI) {
+    const r = await client.callTool({ name: "generate_audio", arguments: { text: "Olá, mundo. Teste de narração.", voice: "Kore", style: "tom documental", language: "pt-BR" } });
+    const txt = r.content?.[0]?.text ?? "";
+    const link = /https?:\/\/\S+\/api\/audio\?t=[\w.-]+/.exec(txt)?.[0];
+    check("generate_audio devolve só texto com link (sem base64/resource_link)", r.isError !== true && r.content.length === 1 && Boolean(link), txt.slice(0, 80));
+    check("link não contém o texto narrado", link && !decodeURIComponent(link).includes("Olá"));
+    const anonDl = await fetch(link); // sem Authorization: o token do link é a credencial
+    const buf = Buffer.from(await anonDl.arrayBuffer());
+    const complete = buf.length >= 44 && buf.readUInt32LE(4) + 8 === buf.length; // tamanho do RIFF == bytes recebidos (arquivo completo)
+    check("download pelo link: 200, audio/wav, arquivo completo (RIFF size == bytes), RIFF/WAVE", anonDl.status === 200 && anonDl.headers.get("content-type") === "audio/wav" && complete && buf.subarray(0, 4).toString() === "RIFF" && buf.subarray(8, 12).toString() === "WAVE", `${buf.length} bytes`);
+    check("WAV é PCM 16-bit, 24 kHz, mono", buf.readUInt16LE(20) === 1 && buf.readUInt16LE(22) === 1 && buf.readUInt32LE(24) === 24000 && buf.readUInt16LE(34) === 16);
+    const bad = await fetch(link.slice(0, -4) + "AAAA");
+    check("link adulterado => 404", bad.status === 404);
+    const noTok = await fetch(new URL("/api/audio", url));
+    check("/api/audio sem token => 404", noTok.status === 404);
+    console.log("E2E_LINK=" + link);
   }
   check("rejeita num_perguntas fora do intervalo", bad.isError === true, bad.content?.[0]?.text?.slice(0, 120));
 }
