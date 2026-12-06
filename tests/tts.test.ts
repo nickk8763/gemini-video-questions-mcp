@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GoogleGenAI } from "@google/genai";
-import { buildStyle, synthesizeSpeech, VOICES, type TtsClient } from "@/lib/tts";
+import { buildStyle, createTtsClient, synthesizeSpeech, VOICES, type TtsClient } from "@/lib/tts";
 import { pcmToWav } from "@/lib/wav";
 
 const WAV = pcmToWav(Buffer.alloc(24000 * 2 * 2, 1)); // 2 s
@@ -94,13 +93,14 @@ describe("formato real da requisição HTTP do SDK @google/genai", () => {
         { status: 200, headers: { "content-type": "application/json" } }
       );
     });
-    const ai = new GoogleGenAI({ apiKey: "chave-falsa-apenas-teste" });
+    const ai = createTtsClient("chave-falsa-apenas-teste");
     const out = await synthesizeSpeech(
       { text: "Boa noite.", voice: "Kore", style: "voz acolhedora e institucional" },
       { ai, model: "gemini-3.8-flash-tts", signal: new AbortController().signal, maxBytes: 5_000_000 }
     );
     expect(out.info.sampleRate).toBe(24000);
-    expect(captured!.url).toContain("models/gemini-3.8-flash-tts:generateContent");
+    expect(captured!.url).toContain("/v1beta/models/gemini-3.8-flash-tts:generateContent"); // v1 não aceita speechConfig (400 real)
+    expect(captured!.body).toMatchObject({ generationConfig: { speechConfig: { voiceConfig: { voice: "Kore" } } } });
     const json = JSON.stringify(captured!.body);
     expect(captured!.body).toMatchObject({ generationConfig: { responseModalities: ["AUDIO"] } });
     expect(json).toContain("speechMetadata");

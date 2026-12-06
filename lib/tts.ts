@@ -1,4 +1,4 @@
-import type { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI } from "@google/genai";
 import { UserFacingError } from "./errors";
 import { toWav, type WavInfo } from "./wav";
 
@@ -96,4 +96,12 @@ export async function synthesizeSpeech(
   }
   const { wav, info } = toWav(data, audio.inlineData.mimeType);
   return { wav, info, model: deps.model };
+}
+
+/**
+ * O SDK usa a API "v1" por padrão, onde `generationConfig.speechConfig` não existe (a API responde
+ * 400 "Unknown name speechConfig"). O TTS precisa de "v1beta", como nos exemplos oficiais.
+ */
+export function createTtsClient(apiKey: string): TtsClient {
+  return new GoogleGenAI({ apiKey, httpOptions: { apiVersion: "v1beta" } });
 }

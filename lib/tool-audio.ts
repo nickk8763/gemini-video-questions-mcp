@@ -1,6 +1,5 @@
 import { safeErrorDetail } from "./errors";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { toUserMessage } from "./analyze";
 import { audioCache } from "./audio-store";
@@ -8,7 +7,7 @@ import { linkCacheKey, sealAudioLink } from "./audio-link";
 import { audioGate, audioHourly } from "./audio-quota";
 import { getPublicOrigin } from "./request-context";
 import { getAudioLimits, getTtsModel } from "./config";
-import { synthesizeSpeech, VOICES, type TtsClient } from "./tts";
+import { createTtsClient, synthesizeSpeech, VOICES, type TtsClient } from "./tts";
 
 export const AUDIO_TOOL_NAME = "generate_audio";
 
@@ -51,7 +50,7 @@ export interface AudioToolDeps {
 
 function defaultClient(): TtsClient | null {
   const apiKey = process.env.GEMINI_API_KEY;
-  return apiKey ? new GoogleGenAI({ apiKey }) : null;
+  return apiKey ? createTtsClient(apiKey) : null;
 }
 
 const fail = (text: string) => ({ isError: true as const, content: [{ type: "text" as const, text }] });

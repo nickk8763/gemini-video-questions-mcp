@@ -1,9 +1,8 @@
-import { GoogleGenAI } from "@google/genai";
 import type { AudioLinkPayload } from "./audio-link";
 import { audioCache } from "./audio-store";
 import { linkCacheKey } from "./audio-link";
 import { getAudioLimits, getTtsModel } from "./config";
-import { synthesizeSpeech, type TtsClient } from "./tts";
+import { createTtsClient, synthesizeSpeech, type TtsClient } from "./tts";
 import { VOICES } from "./tts";
 
 const limits = getAudioLimits();
@@ -11,7 +10,7 @@ const inflight = new Map<string, Promise<Buffer>>();
 
 export function defaultTtsClient(): TtsClient | null {
   const apiKey = process.env.GEMINI_API_KEY;
-  return apiKey ? new GoogleGenAI({ apiKey }) : null;
+  return apiKey ? createTtsClient(apiKey) : null;
 }
 
 export function validPayloadVoice(v: string): boolean {
