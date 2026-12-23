@@ -132,21 +132,15 @@ describe("Nick Control MCP bridge client", () => {
       new Response("sensitive upstream body must not be exposed", { status }),
     );
 
-    await expect(
-      callNickControlTool(
-        "get_system_status",
-        {},
-        options(fetchImpl),
-      ),
-    ).rejects.toThrow(message);
+    const error = await callNickControlTool(
+      "get_system_status",
+      {},
+      options(fetchImpl),
+    ).catch((value: unknown) => value);
 
-    await expect(
-      callNickControlTool(
-        "get_system_status",
-        {},
-        options(fetchImpl),
-      ),
-    ).rejects.not.toThrow("sensitive upstream body");
+    expect(error).toBeInstanceOf(NickControlBridgeError);
+    expect((error as Error).message).toContain(message);
+    expect((error as Error).message).not.toContain("sensitive upstream body");
   });
 
   it("rejects a mismatched JSON-RPC response id", async () => {
