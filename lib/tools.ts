@@ -9,6 +9,13 @@ export function registerAllTools(server: McpServer) {
   registerAnalyzeVideo(server);
   registerGenerateAudio(server);
 
-  // Ferramentas Nick Control: chamadas remotas autenticadas ao MCP privado.
-  registerNickControlTools(server);
+  // Só expõe a ponte quando o endpoint e o Bearer do Nick Control estão configurados.
+  const nickControlToken = process.env.NICK_CONTROL_MCP_BEARER_TOKEN;
+  if (
+    process.env.NICK_CONTROL_MCP_URL?.trim() &&
+    nickControlToken &&
+    nickControlToken.length >= 32
+  ) {
+    registerNickControlTools(server);
+  }
 }
