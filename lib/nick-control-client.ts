@@ -1,4 +1,8 @@
-import type { CallToolResult } from "@modelcontextprotocol/server";
+export interface NickControlToolResult {
+  readonly content: Array<{ readonly type: "text"; readonly text: string }>;
+  readonly isError?: boolean;
+  readonly [key: string]: unknown;
+};
 
 export type NickControlToolName =
   | "send_notification"
@@ -93,7 +97,7 @@ function parseJsonRpcResponse(body: string): JsonRpcResponse {
   throw new NickControlBridgeError("Nick Control retornou um evento MCP inesperado.");
 }
 
-function asCallToolResult(value: unknown): CallToolResult {
+function asCallToolResult(value: unknown): NickControlToolResult {
   if (!value || typeof value !== "object") {
     throw new NickControlBridgeError("Nick Control retornou um resultado MCP inválido.");
   }
@@ -103,7 +107,7 @@ function asCallToolResult(value: unknown): CallToolResult {
     throw new NickControlBridgeError("Nick Control retornou um resultado sem conteúdo.");
   }
 
-  return value as CallToolResult;
+  return value as NickControlToolResult;
 }
 
 /**
@@ -114,7 +118,7 @@ export async function callNickControlTool(
   toolName: NickControlToolName,
   args: Record<string, unknown>,
   options: NickControlClientOptions = {},
-): Promise<CallToolResult> {
+): Promise<NickControlToolResult> {
   const env = options.env ?? process.env;
   const endpoint = getEndpoint(env);
   const token = env.NICK_CONTROL_MCP_BEARER_TOKEN;
