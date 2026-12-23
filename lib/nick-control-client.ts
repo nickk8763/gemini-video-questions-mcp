@@ -25,13 +25,17 @@ interface JsonRpcResponse {
   readonly error?: unknown;
 }
 
+export type NickControlEnvironment = Readonly<
+  Record<string, string | undefined>
+>;
+
 export interface NickControlClientOptions {
-  readonly env?: NodeJS.ProcessEnv;
+  readonly env?: NickControlEnvironment;
   readonly fetchImpl?: typeof fetch;
   readonly timeoutMs?: number;
 }
 
-function getEndpoint(env: NodeJS.ProcessEnv): URL {
+function getEndpoint(env: NickControlEnvironment): URL {
   const raw = env.NICK_CONTROL_MCP_URL?.trim();
   if (!raw) {
     throw new NickControlBridgeError(
