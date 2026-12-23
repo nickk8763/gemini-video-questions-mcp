@@ -16,9 +16,9 @@ const failedAuth = new SlidingWindowLimiter(limits.failedAuthPerMinute, 60_000);
 const mcpHandler = createMcpHandler(
   (server) => registerAllTools(server),
   {
-    serverInfo: { name: "gemini-video-questions", version: "0.2.0" },
+    serverInfo: { name: "gemini-video-questions", version: "0.3.0" },
     instructions:
-      "analyze_video: link HTTPS direto para vídeo/áudio (e opcionalmente um roteiro) -> perguntas fundamentadas no conteúdo. generate_audio: texto + estilo/voz -> narração em WAV via Gemini TTS, entregue como link temporário criptografado (WAV)."
+      "Gemini: analyze_video recebe link HTTPS direto para vídeo/áudio e retorna perguntas fundamentadas; generate_audio cria narração WAV via Gemini TTS e retorna link temporário criptografado. Nick Control (quando NICK_CONTROL_MCP_URL e NICK_CONTROL_MCP_BEARER_TOKEN estiverem configurados): send_notification envia uma notificação; request_approval cria uma solicitação de aprovação; check_approval consulta o status persistido; get_pending_approvals lista aprovações pendentes; get_system_status informa saúde do serviço, Supabase e modo do adaptador WhatsApp. O Nick Control Mission 001 usa adaptador WhatsApp simulado: nunca afirmar que uma mensagem foi realmente entregue. Aprovações usam request-and-poll; conversas não retomam automaticamente."
   }
 );
 

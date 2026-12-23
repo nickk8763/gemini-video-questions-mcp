@@ -22,7 +22,12 @@ async function readRpc(res: Response) {
   return JSON.parse(data);
 }
 
-beforeEach(() => { vi.stubEnv("MCP_ACCESS_TOKEN", TOKEN); vi.stubEnv("GEMINI_API_KEY", ""); });
+beforeEach(() => {
+  vi.stubEnv("MCP_ACCESS_TOKEN", TOKEN);
+  vi.stubEnv("GEMINI_API_KEY", "");
+  vi.stubEnv("NICK_CONTROL_MCP_URL", "https://nick-control.example.com/api/mcp");
+  vi.stubEnv("NICK_CONTROL_MCP_BEARER_TOKEN", "n".repeat(48));
+});
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("autenticação no endpoint /api/mcp", () => {
@@ -69,11 +74,39 @@ describe("ferramenta analyze_video via protocolo MCP", () => {
     const res = await POST(rpc({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, bearer));
     expect(res.status).toBe(200);
     const msg = await readRpc(res);
-    const tool = msg.result.tools.find((t: { name: string }) => t.name === "analyze_video");
-    expect(tool).toBeDefined();
-    expect(tool.inputSchema.required).toContain("video_url");
-    expect(Object.keys(tool.inputSchema.properties)).toEqual(
-      expect.arrayContaining(["video_url", "roteiro", "objetivo", "num_perguntas"])
+    const tools = msg.result.tools as Array<{
+      name: string;
+      inputSchema: { required?: string[]; properties?: Record<string, unknown> };
+    }>;
+    const names = tools.map((tool) => tool.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "analyze_video",
+        "generate_audio",
+        "send_notification",
+        "request_approval",
+        "check_approval",
+        "get_pending_approvals",
+        "get_system_status",
+      ]),
+    );
+
+    const analyze = tools.find((tool) => tool.name === "analyze_video");
+    expect(analyze).toBeDefined();
+    expect(analyze?.inputSchema.required).toContain("video_url");
+    expect(Object.keys(analyze?.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(["video_url", "roteiro", "objetivo", "num_perguntas"]),
+    );
+
+    const notification = tools.find((tool) => tool.name === "send_notification");
+    expect(notification).toBeDefined();
+    expect(Object.keys(notification?.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(["title", "message", "category", "priority"]),
+    );
+
+    const approval = tools.find((tool) => tool.name === "request_approval");
+    expect(approval?.inputSchema.required).toEqual(
+      expect.arrayContaining(["action_title", "action_description", "risk_level", "expiration_minutes"]),
     );
   });
 
@@ -107,3 +140,22 @@ describe("ferramenta analyze_video via protocolo MCP", () => {
     }
   });
 });
+describe("Nick Control tool registration", () => {
+  it("does not expose proxy tools until the Nick Control bridge is configured", async () => {
+    vi.stubEnv("NICK_CONTROL_MCP_URL", "");
+    vi.stubEnv("NICK_CONTROL_MCP_BEARER_TOKEN", "");
+    const { POST } = await loadRoute();
+    const res = await POST(
+      rpc(
+        { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+        bearer,
+      ),
+    );
+    const msg = await readRpc(res);
+    const names = (msg.result.tools as Array<{ name: string }>).map(
+      (tool) => tool.name,
+    );
+    expect(names.sort()).toEqual(["analyze_video", "generate_audio"]);
+  });
+});
+
