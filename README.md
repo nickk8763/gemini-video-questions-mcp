@@ -1,6 +1,6 @@
 # Gemini Video Questions MCP
 
-Servidor MCP remoto (Next.js + TypeScript, hospedado na Vercel) com duas ferramentas:
+Servidor MCP remoto (Next.js + TypeScript, hospedado na Vercel) com duas ferramentas Gemini e cinco ferramentas adicionais do Nick Control quando a ponte remota estiver configurada:
 
 - **`analyze_video`**: recebe um link HTTPS direto para um **vídeo ou áudio**, envia o arquivo ao **Gemini Files API** e devolve **perguntas fundamentadas no conteúdo**, opcionalmente guiadas por um roteiro.
 - **`generate_audio`**: gera **narração por IA** com o **Gemini TTS** e entrega um **WAV** por link temporário e criptografado, **sem nenhum armazenamento externo**.
@@ -9,6 +9,14 @@ Servidor MCP remoto (Next.js + TypeScript, hospedado na Vercel) com duas ferrame
 - Autenticação: `Authorization: Bearer <MCP_ACCESS_TOKEN>`
 - Biblioteca MCP: [`mcp-handler`](https://www.npmjs.com/package/mcp-handler) 2.x + `@modelcontextprotocol/server` 2.x
 - Gemini: `@google/genai` 3.x
+
+## Integração Nick Control
+
+A ponte é opcional e não substitui a geração de áudio nem a análise de vídeo. Para habilitá-la, configure `NICK_CONTROL_MCP_URL`, `NICK_CONTROL_MCP_BEARER_TOKEN` e, se a Deployment Protection do Nick Control exigir, `NICK_CONTROL_VERCEL_BYPASS` nas variáveis de ambiente da Vercel deste projeto.
+
+A ponte encaminha somente as cinco ferramentas conhecidas para o endpoint `/api/mcp` do Nick Control. Os segredos permanecem no servidor. A entrega de WhatsApp do Nick Control continua simulada na Mission 001; solicitações de aprovação seguem o modelo request-and-poll.
+
+Consulte [docs/NICK_CONTROL_BRIDGE.md](docs/NICK_CONTROL_BRIDGE.md) para configurar Preview e Production com segurança.
 
 ## Ferramenta `analyze_video`
 
