@@ -143,6 +143,20 @@ describe("Nick Control MCP bridge client", () => {
     expect((error as Error).message).not.toContain("sensitive upstream body");
   });
 
+
+  it("identifies a Vercel HTML protection page instead of parsing it as MCP", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response("<!doctype html><title>Authentication Required</title>", {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      }),
+    );
+
+    await expect(
+      callNickControlTool("get_system_status", {}, options(fetchImpl)),
+    ).rejects.toThrow("NICK_CONTROL_VERCEL_BYPASS");
+  });
+
   it("rejects a mismatched JSON-RPC response id", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(
