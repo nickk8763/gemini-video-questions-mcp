@@ -188,6 +188,13 @@ export async function callNickControlTool(
     );
   }
 
+  const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+  if (contentType.includes("text/html")) {
+    throw new NickControlBridgeError(
+      "A Vercel retornou uma página de proteção em vez do MCP. Configure NICK_CONTROL_VERCEL_BYPASS se o deployment estiver protegido.",
+    );
+  }
+
   const rpc = parseJsonRpcResponse(await response.text());
   if (rpc.jsonrpc !== "2.0" || rpc.id !== "nick-control-bridge") {
     throw new NickControlBridgeError("Nick Control retornou uma resposta JSON-RPC incompatível.");
