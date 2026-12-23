@@ -22,7 +22,12 @@ async function readRpc(res: Response) {
   return JSON.parse(data);
 }
 
-beforeEach(() => { vi.stubEnv("MCP_ACCESS_TOKEN", TOKEN); vi.stubEnv("GEMINI_API_KEY", ""); });
+beforeEach(() => {
+  vi.stubEnv("MCP_ACCESS_TOKEN", TOKEN);
+  vi.stubEnv("GEMINI_API_KEY", "");
+  vi.stubEnv("NICK_CONTROL_MCP_URL", "https://nick-control.example.com/api/mcp");
+  vi.stubEnv("NICK_CONTROL_MCP_BEARER_TOKEN", "n".repeat(48));
+});
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("autenticação no endpoint /api/mcp", () => {
@@ -135,3 +140,22 @@ describe("ferramenta analyze_video via protocolo MCP", () => {
     }
   });
 });
+describe("Nick Control tool registration", () => {
+  it("does not expose proxy tools until the Nick Control bridge is configured", async () => {
+    vi.stubEnv("NICK_CONTROL_MCP_URL", "");
+    vi.stubEnv("NICK_CONTROL_MCP_BEARER_TOKEN", "");
+    const { POST } = await loadRoute();
+    const res = await POST(
+      rpc(
+        { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+        bearer,
+      ),
+    );
+    const msg = await readRpc(res);
+    const names = (msg.result.tools as Array<{ name: string }>).map(
+      (tool) => tool.name,
+    );
+    expect(names.sort()).toEqual(["analyze_video", "generate_audio"]);
+  });
+});
+
