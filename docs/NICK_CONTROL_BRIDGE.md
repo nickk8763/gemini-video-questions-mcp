@@ -16,6 +16,8 @@ Nick Control Mission 001 uses a simulated WhatsApp adapter. A successful tool re
 
 ## Configure the bridge
 
+Before testing a Preview deployment, also make sure this Gemini MCP project has its existing `MCP_ACCESS_TOKEN` and `GEMINI_API_KEY` variables available in the **Preview** environment. They are currently Production-only. Keep them as sensitive/encrypted values and do not copy them into source control.
+
 In the Vercel project for **this Gemini MCP**, add the following server-side Environment Variables. Start with the **Preview** environment.
 
 - `NICK_CONTROL_MCP_URL`: the complete HTTPS URL of the Nick Control Preview endpoint, ending in `/api/mcp`.
